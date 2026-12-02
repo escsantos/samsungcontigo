@@ -26,6 +26,19 @@ async function chamarApi(path, options = {}) {
   return json;
 }
 
+// vendedores com acesso à unidade (02/12/2026: o cliente é da unidade)
+async function vendedoresDaUnidade(unidadeId) {
+  if (!unidadeId) {
+    const { data } = await supabase.from("perfis").select("id, nome").eq("cargo", "Vendedor").order("nome");
+    return data || [];
+  }
+  const { data: vinculos } = await supabase.from("perfis_unidades").select("perfil_id").eq("unidade_id", unidadeId);
+  const ids = (vinculos || []).map((v) => v.perfil_id);
+  if (ids.length === 0) return [];
+  const { data } = await supabase.from("perfis").select("id, nome").eq("cargo", "Vendedor").in("id", ids).order("nome");
+  return data || [];
+}
+
 export default function NovoClientePage() {
   const router = useRouter();
   const [perfil, setPerfil] = useState(undefined);
@@ -48,8 +61,7 @@ export default function NovoClientePage() {
   useEffect(() => {
     (async () => {
       setPerfil(await getPerfilAtual());
-      const { data } = await supabase.from("perfis").select("id, nome").eq("cargo", "Vendedor").order("nome");
-      setVendedores(data || []);
+      setVendedores(await vendedoresDaUnidade(getUnidadeAtiva()?.id));
     })();
   }, []);
 
@@ -79,15 +91,15 @@ export default function NovoClientePage() {
     setErro("");
     setSalvando(true);
     const { data: { user } } = await supabase.auth.getUser();
-    const payload = { ...dados, criado_por: user.id };
+    const payload = { ...dados, criado_por: user.id, unidade_id: getUnidadeAtiva()?.id || null };
     if (!payload.vendedor_id) payload.vendedor_id = null;
     if (!payload.data_nascimento) payload.data_nascimento = null;
 
     const { data: novoCliente, error } = await supabase.from("clientes").insert(payload).select().single();
     if (error) {
       setSalvando(false);
-      if (error.message.includes("idx_clientes_cpf")) setErro("Já existe um cliente cadastrado com esse CPF.");
-      else if (error.message.includes("idx_clientes_cnpj")) setErro("Já existe um cliente cadastrado com esse CNPJ.");
+      if (error.message.includes("idx_clientes_cpf")) setErro("Já existe um cliente cadastrado com esse CPF (pode estar em outra unidade — peça a transferência ao Administrador).");
+      else if (error.message.includes("idx_clientes_cnpj")) setErro("Já existe um cliente cadastrado com esse CNPJ (pode estar em outra unidade — peça a transferência ao Administrador).");
       else setErro("Não consegui salvar: " + error.message);
       return;
     }

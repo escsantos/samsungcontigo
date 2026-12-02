@@ -134,11 +134,8 @@ export default function ConsultaPecasPage() {
       const termoBusca = normKey(buscaCliente);
       let query = supabase.from("clientes").select("id, nome, nome_fantasia").eq("status", "Ativo").order("nome").limit(20);
       if (termoBusca) query = query.ilike("nome", `%${buscaCliente}%`);
-      if (idsVendedoresUnidade.length > 0) {
-        query = query.or(`vendedor_id.is.null,vendedor_id.in.(${idsVendedoresUnidade.join(",")})`);
-      } else {
-        query = query.is("vendedor_id", null);
-      }
+      // (02/12/2026) cliente é da unidade: só os da unidade ativa (ou ainda sem unidade)
+      if (unidadeAtiva) query = query.or(`unidade_id.eq.${unidadeAtiva.id},unidade_id.is.null`);
       const { data } = await query;
       setClientesEncontrados(data || []);
     }, 250);

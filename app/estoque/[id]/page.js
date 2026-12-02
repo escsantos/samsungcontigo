@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
 import { buscarPecas } from "../../../lib/buscaPecas";
+import { buscarLoteDelivery, listarDeliveriesDoPN } from "../../../lib/deliveries";
 import { getUnidadeAtiva } from "../../../lib/unidade";
 import AppShell from "../../../components/AppShell";
 import Modal from "../../../components/Modal";
@@ -706,13 +707,7 @@ function EstoquePedidoPageInner() {
     setErroItem((e) => ({ ...e, [item.id]: "" }));
 
     const unidadeAtiva = getUnidadeAtiva();
-    const { data: lote } = await supabase
-      .from("lotes_pecas")
-      .select("*")
-      .eq("codigo", String(item.codigo || "").trim().toUpperCase())
-      .eq("no_entrega", valor)
-      .eq("asc_cod_origem", unidadeAtiva?.asc_cod)
-      .maybeSingle();
+    const lote = await buscarLoteDelivery(supabase, { codigo: item.codigo, entrega: valor, ascCod: unidadeAtiva?.asc_cod });
 
     if (!lote) {
       setBuscandoItem((b) => ({ ...b, [item.id]: false }));
@@ -784,11 +779,7 @@ function EstoquePedidoPageInner() {
     // que o robô gravou depois que a tela foi aberta
     setCarregandoSugestao(true);
     const unidadeAtiva = getUnidadeAtiva();
-    const { data } = await supabase
-      .from("lotes_pecas")
-      .select("no_entrega, valor_unitario, qtd, data_nf, criado_em")
-      .eq("codigo", String(codigo || "").trim().toUpperCase())
-      .eq("asc_cod_origem", unidadeAtiva?.asc_cod);
+    const data = await listarDeliveriesDoPN(supabase, { codigo, ascCod: unidadeAtiva?.asc_cod });
     const ordenadas = (data || []).slice().sort((a, b) => {
       const ta = parseBRDate(a.data_nf);
       const tb = parseBRDate(b.data_nf);
@@ -933,13 +924,7 @@ function EstoquePedidoPageInner() {
 
     const codigoLinha = linha?.codigo || item.codigo;
     const unidadeAtiva = getUnidadeAtiva();
-    const { data: lote } = await supabase
-      .from("lotes_pecas")
-      .select("*")
-      .eq("codigo", String(codigoLinha || "").trim().toUpperCase())
-      .eq("no_entrega", valor)
-      .eq("asc_cod_origem", unidadeAtiva?.asc_cod)
-      .maybeSingle();
+    const lote = await buscarLoteDelivery(supabase, { codigo: codigoLinha, entrega: valor, ascCod: unidadeAtiva?.asc_cod });
 
     setLinhasDivisao((a) => ({
       ...a,

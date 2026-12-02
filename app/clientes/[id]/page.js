@@ -8,6 +8,22 @@ import ClienteForm from "../../../components/ClienteForm";
 import Modal from "../../../components/Modal";
 import { registrarAuditoria } from "../../../lib/auditoria";
 
+// vendedores com acesso à unidade (02/12/2026: o cliente é da unidade)
+async function vendedoresDaUnidade(unidadeId) {
+  if (!unidadeId) {
+    const { data } = await supabase.from("perfis").select("id, nome").eq("cargo", "Vendedor").order("nome");
+    return data || [];
+  }
+  const { data: vinculos } = await supabase.from("perfis_unidades").select("perfil_id").eq("unidade_id", unidadeId);
+  const ids = (vinculos || []).map((v) => v.perfil_id);
+  if (ids.length === 0) return [];
+  const { data } = await supabase.from("perfis").select("id, nome").eq("cargo", "Vendedor").in("id", ids).order("nome");
+  return data || [];
+}
+
+// quem pode mudar o cliente de unidade
+const CARGOS_MUDAR_UNIDADE_CLIENTE = ["Administrador", "Diretor"];
+
 export default function EditarClientePage() {
   const { id } = useParams();
   const router = useRouter();
@@ -18,14 +34,24 @@ export default function EditarClientePage() {
   const [erro, setErro] = useState("");
   const [sucesso, setSucesso] = useState(false);
   const [confirmarExcluir, setConfirmarExcluir] = useState(false);
+  const [unidades, setUnidades] = useState([]);
+  const [unidadeCliente, setUnidadeCliente] = useState("");
 
   useEffect(() => {
     (async () => {
       setPerfil(await getPerfilAtual());
       const { data } = await supabase.from("clientes").select("*").eq("id", id).single();
       setCliente(data);
-      const { data: vend } = await supabase.from("perfis").select("id, nome").eq("cargo", "Vendedor").order("nome");
-      setVendedores(vend || []);
+      setUnidadeCliente(data?.unidade_id ? String(data.unidade_id) : "");
+      const { data: unids } = await supabase.from("unidades").select("id, nome").eq("ativo", true).order("nome");
+      setUnidades(unids || []);
+      let vend = await vendedoresDaUnidade(data?.unidade_id);
+      // mantém o vendedor atual na lista, mesmo sem acesso à unidade
+      if (data?.vendedor_id && !vend.some((v) => v.id === data.vendedor_id)) {
+        const { data: atual } = await supabase.from("perfis").select("id, nome").eq("id", data.vendedor_id).maybeSingle();
+        if (atual) vend = [...vend, { ...atual, nome: `${atual.nome} (sem acesso à unidade)` }];
+      }
+      setVendedores(vend);
     })();
   }, [id]);
 
@@ -38,6 +64,10 @@ export default function EditarClientePage() {
     delete payload.criado_por;
     if (!payload.vendedor_id) payload.vendedor_id = null;
     if (!payload.data_nascimento) payload.data_nascimento = null;
+    delete payload.unidade_id;
+    if (CARGOS_MUDAR_UNIDADE_CLIENTE.includes(perfil?.cargo) || !cliente?.unidade_id) {
+      payload.unidade_id = unidadeCliente ? Number(unidadeCliente) : null;
+    }
 
     const { error } = await supabase.from("clientes").update(payload).eq("id", id);
     setSalvando(false);
@@ -112,6 +142,20 @@ export default function EditarClientePage() {
       )}
       <div className="max-w-3xl">
         <fieldset disabled={somenteLeitura} className={somenteLeitura ? "opacity-80" : undefined}>
+          {!somenteLeitura && (
+            <div className="card p-4 mb-4 flex flex-wrap items-center gap-3">
+              <label className="field-label mb-0">Unidade do cliente</label>
+              {CARGOS_MUDAR_UNIDADE_CLIENTE.includes(perfil?.cargo) || !cliente.unidade_id ? (
+                <select className="field-input max-w-xs" value={unidadeCliente} onChange={(e) => setUnidadeCliente(e.target.value)}>
+                  <option value="">— sem unidade —</option>
+                  {unidades.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+                </select>
+              ) : (
+                <span className="font-semibold text-sm">{unidades.find((u) => u.id === cliente.unidade_id)?.nome || "—"}</span>
+              )}
+              <span className="text-xs text-muted">O cliente aparece só nesta unidade. Salve no botão do formulário abaixo.</span>
+            </div>
+          )}
           <ClienteForm inicial={cliente} vendedores={vendedores} onSalvar={salvar} salvando={salvando} onErro={setErro} />
         </fieldset>
       </div>
