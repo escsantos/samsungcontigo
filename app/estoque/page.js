@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldAlert, ChevronRight, FileBarChart, Search, X } from "lucide-react";
+import { ShieldAlert, ChevronRight, FileBarChart, Search, X, Cpu } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../lib/supabaseClient";
 import AppShell from "../../components/AppShell";
 import { ORDEM_STATUS, CORES_STATUS, ICONES_STATUS, rotuloPagamentoPendente } from "../../lib/estoque";
@@ -34,6 +34,11 @@ export default function EstoquePage() {
   const [deEscolhido, setDeEscolhido] = useState("");
   const [ateEscolhido, setAteEscolhido] = useState("");
   const [buscaCliente, setBuscaCliente] = useState("");
+  // Busca por Part Number (09/12/2026): procura a peça em TODOS os pedidos da
+  // unidade (inclusive entregues e cancelados) e mostra em quais está.
+  const [buscaPN, setBuscaPN] = useState("");
+  const [pedidosPN, setPedidosPN] = useState(null); // null = busca por PN inativa
+  const [buscandoPN, setBuscandoPN] = useState(false);
 
   // Mantém os filtros ao abrir um pedido e clicar em "Voltar para Estoque"
   // (03/11/2026) — guardados só nesta aba do navegador (sessionStorage).
@@ -43,6 +48,7 @@ export default function EstoquePage() {
       const salvo = JSON.parse(sessionStorage.getItem("estoque-filtros") || "null");
       if (salvo) {
         if (salvo.buscaCliente !== undefined) setBuscaCliente(salvo.buscaCliente);
+        if (salvo.buscaPN !== undefined) setBuscaPN(salvo.buscaPN);
         if (salvo.filtro !== undefined) setFiltro(salvo.filtro);
         if (salvo.periodo) setPeriodo(salvo.periodo);
         if (salvo.semanaEscolhida) setSemanaEscolhida(salvo.semanaEscolhida);
@@ -56,9 +62,47 @@ export default function EstoquePage() {
   useEffect(() => {
     if (!filtrosRestaurados) return;
     try {
-      sessionStorage.setItem("estoque-filtros", JSON.stringify({ buscaCliente, filtro, periodo, semanaEscolhida, mesEscolhido, deEscolhido, ateEscolhido }));
+      sessionStorage.setItem("estoque-filtros", JSON.stringify({ buscaCliente, buscaPN, filtro, periodo, semanaEscolhida, mesEscolhido, deEscolhido, ateEscolhido }));
     } catch (e) {}
-  }, [filtrosRestaurados, buscaCliente, filtro, periodo, semanaEscolhida, mesEscolhido, deEscolhido, ateEscolhido]);
+  }, [filtrosRestaurados, buscaCliente, buscaPN, filtro, periodo, semanaEscolhida, mesEscolhido, deEscolhido, ateEscolhido]);
+
+  // busca por Part Number (a partir de 3 caracteres, com pequeno atraso)
+  useEffect(() => {
+    const termo = buscaPN.trim().toUpperCase().replace(/\s+/g, "");
+    if (termo.length < 3) { setPedidosPN(null); setBuscandoPN(false); return; }
+    setBuscandoPN(true);
+    const t = setTimeout(async () => {
+      const unidadeAtiva = getUnidadeAtiva();
+      let q = supabase
+        .from("orcamento_itens")
+        .select("id, orcamento_id, codigo, modelo, qtd, no_entrega, liberado, indisponivel, orcamentos!inner(id, numero_unidade, criado_em, valor_total, status, parcial, pedido_pai_id, sem_pagamento, entregue, valor_herdado_pai, unidade_id, clientes(nome))")
+        .ilike("codigo", `%${termo}%`)
+        .limit(2000);
+      if (unidadeAtiva) q = q.eq("orcamentos.unidade_id", unidadeAtiva.id);
+      const { data } = await q;
+      const porPedido = new Map();
+      (data || []).forEach((it) => {
+        const o = it.orcamentos;
+        if (!o) return;
+        // pedido entregue aparece no card "Produto Entregue"
+        if (!porPedido.has(o.id)) porPedido.set(o.id, { ...o, status: o.entregue ? "Produto Entregue" : o.status, _pecas: [] });
+        porPedido.get(o.id)._pecas.push(it);
+      });
+      const pedidos = Array.from(porPedido.values()).sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+      // pagamentos dos pedidos "sem pagamento" que ainda não estão carregados
+      const faltam = pedidos.filter((o) => o.sem_pagamento).map((o) => o.id);
+      if (faltam.length > 0) {
+        const { data: pags } = await supabase.from("pagamentos_orcamento").select("orcamento_id, valor").in("orcamento_id", faltam);
+        const soma = {};
+        (pags || []).forEach((pg) => { soma[pg.orcamento_id] = (soma[pg.orcamento_id] || 0) + Number(pg.valor || 0); });
+        pedidos.forEach((o) => { if (o.sem_pagamento) soma[o.id] = (soma[o.id] || 0) + Number(o.valor_herdado_pai || 0); });
+        setPagosPorPedido((atual) => ({ ...atual, ...soma }));
+      }
+      setPedidosPN(pedidos);
+      setBuscandoPN(false);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [buscaPN]);
 
   useEffect(() => {
     (async () => {
@@ -111,7 +155,7 @@ export default function EstoquePage() {
   }
 
   const lista = useMemo(() => {
-    let base = todosPedidos;
+    let base = pedidosPN !== null ? pedidosPN : todosPedidos;
     if (intervalo) {
       base = base.filter((o) => {
         const t = new Date(o.criado_em).getTime();
@@ -123,7 +167,7 @@ export default function EstoquePage() {
       base = base.filter((o) => normaliza(o.clientes?.nome).includes(termo));
     }
     return base;
-  }, [todosPedidos, intervalo, buscaCliente]);
+  }, [todosPedidos, pedidosPN, intervalo, buscaCliente]);
 
   if (perfil === undefined) {
     return <AppShell titulo="Estoque"><p className="text-muted text-sm">Carregando...</p></AppShell>;
@@ -173,6 +217,26 @@ export default function EstoquePage() {
                 onClick={() => setBuscaCliente("")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
                 title="Limpar busca"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+          <div className="relative">
+            <Cpu size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+            <input
+              type="text"
+              className="field-input py-1.5 pl-7 pr-7 text-xs w-56 font-mono"
+              placeholder="Buscar por Part Number..."
+              value={buscaPN}
+              onChange={(e) => setBuscaPN(e.target.value)}
+              title="Mostra todos os pedidos (inclusive entregues e cancelados) que têm essa peça"
+            />
+            {buscaPN && (
+              <button
+                onClick={() => setBuscaPN("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                title="Limpar busca por Part Number"
               >
                 <X size={13} />
               </button>
@@ -299,7 +363,13 @@ export default function EstoquePage() {
       </div>
 
       <div className="flex justify-between items-center mb-3">
-        <p className="text-sm text-muted">{filtrados.length} pedido(s) em andamento {filtro ? `— "${filtro}"` : ""}</p>
+        <p className="text-sm text-muted">
+          {pedidosPN !== null
+            ? <>{buscandoPN ? "Buscando..." : `${filtrados.length} pedido(s) com a peça "${buscaPN.trim().toUpperCase()}" (todos os status)`} {filtro ? `— "${filtro}"` : ""}</>
+            : buscandoPN
+              ? "Buscando peça..."
+              : <>{filtrados.length} pedido(s) em andamento {filtro ? `— "${filtro}"` : ""}</>}
+        </p>
         {filtro && <button className="text-xs" style={{ color: "var(--accent)" }} onClick={() => setFiltro(null)}>Limpar filtro</button>}
       </div>
 
@@ -307,13 +377,14 @@ export default function EstoquePage() {
         {carregando ? (
           <p className="text-sm text-muted p-6">Carregando...</p>
         ) : filtrados.length === 0 ? (
-          <p className="text-sm text-muted p-6 text-center">Nenhum pedido em andamento aqui.</p>
+          <p className="text-sm text-muted p-6 text-center">{pedidosPN !== null ? "Nenhum pedido com essa peça." : "Nenhum pedido em andamento aqui."}</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-canvas border-b border-line text-[10.5px] uppercase tracking-wide text-muted font-mono">
                 <th className="text-left px-4 py-2.5">#</th>
                 <th className="text-left px-4 py-2.5">Cliente</th>
+                {pedidosPN !== null && <th className="text-left px-4 py-2.5">Peça encontrada</th>}
                 <th className="text-left px-4 py-2.5">Data</th>
                 <th className="text-right px-4 py-2.5">Total</th>
                 <th className="text-left px-4 py-2.5">Status</th>
@@ -346,6 +417,23 @@ export default function EstoquePage() {
                         );
                       })()}
                     </td>
+                    {pedidosPN !== null && (
+                      <td className="px-4 py-2.5">
+                        {(o._pecas || []).map((it) => (
+                          <div key={it.id} className="text-xs font-mono leading-5">
+                            <span className="font-semibold" style={{ color: "var(--accent)" }}>{it.codigo}</span>
+                            <span className="text-muted"> · {it.qtd} un.</span>
+                            {it.indisponivel ? (
+                              <span className="text-danger"> · indisponível</span>
+                            ) : it.no_entrega ? (
+                              <span className="text-muted"> · Delivery {it.no_entrega}{it.liberado ? " (liberada)" : ""}</span>
+                            ) : (
+                              <span className="text-muted"> · sem Delivery</span>
+                            )}
+                          </div>
+                        ))}
+                      </td>
+                    )}
                     <td className="px-4 py-2.5 text-muted">{new Date(o.criado_em).toLocaleDateString("pt-BR")}</td>
                     <td className="px-4 py-2.5 text-right font-mono font-semibold">{fmtBRL(o.valor_total)}</td>
                     <td className="px-4 py-2.5">

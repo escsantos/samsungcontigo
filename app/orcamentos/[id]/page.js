@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Check, X, Pencil, Save, Trash2, Plus, Search, CheckCircle2, Receipt, Paperclip, ExternalLink, AlertTriangle, XCircle, FileCheck2, Clock, Ban } from "lucide-react";
+import { FileSpreadsheet, ArrowLeft, Check, X, Pencil, Save, Trash2, Plus, Search, CheckCircle2, Receipt, Paperclip, ExternalLink, AlertTriangle, XCircle, FileCheck2, Clock, Ban } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
 import { buscarPecas } from "../../../lib/buscaPecas";
 import AppShell from "../../../components/AppShell";
@@ -15,6 +15,7 @@ import { CORES_STATUS, ICONES_STATUS, FORMAS_PAGAMENTO, BANDEIRAS_CARTAO, PARCEL
 import { STATUS_ELEGIVEIS_NF, statusNotaFiscal, RESUMO_STATUS_NF } from "../../../lib/fiscal";
 import { calcularPreco } from "../../../lib/precos";
 import { ehClienteCustoZero } from "../../../lib/clientes";
+import { exportarPecasPedido } from "../../../lib/exportarPecasPedido";
 
 function fmtBRL(v) {
   if (v === null || v === undefined || isNaN(v)) return "—";
@@ -668,10 +669,21 @@ export default function DetalheOrcamentoPage() {
 
   return (
     <AppShell titulo={`Orçamento #${orcamento.numero_unidade}`}>
-      <button onClick={() => router.push("/orcamentos")} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink mb-4">
+      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+      <button onClick={() => router.push("/orcamentos")} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft size={15} />
         Voltar para Orçamentos
       </button>
+        <button
+          className="btn-secondary text-sm"
+          onClick={() => exportarPecasPedido({ orcamento, itens, mostrarCusto: mostraCusto })}
+          disabled={!itens || itens.length === 0}
+          title="Baixar as peças deste pedido em Excel"
+        >
+          <FileSpreadsheet size={15} />
+          Baixar peças (Excel)
+        </button>
+      </div>
 
       <div className="card p-6 mb-4">
         <div className="flex items-center justify-between flex-wrap gap-3">

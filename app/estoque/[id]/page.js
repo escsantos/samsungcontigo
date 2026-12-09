@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft, ShieldAlert, Search, Check, AlertTriangle, Package,
   Receipt, Paperclip, PackageCheck, Send, ExternalLink, RefreshCw, Plus, Trash2, Copy, ArrowRight, Pencil, Save, XCircle,
-  FileCheck2, Clock, Ban, Printer, Minus, Repeat
+  FileCheck2, Clock, Ban, Printer, Minus, Repeat, FileSpreadsheet
 } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
 import { buscarPecas } from "../../../lib/buscaPecas";
@@ -21,6 +21,7 @@ import { STATUS_ELEGIVEIS_NF, statusNotaFiscal, RESUMO_STATUS_NF } from "../../.
 import { parseBRDate } from "../../../lib/classificacao";
 import { calcularPreco } from "../../../lib/precos";
 import { rotuloSemana } from "../../../lib/relatorios";
+import { exportarPecasPedido } from "../../../lib/exportarPecasPedido";
 
 function fmtBRL(v) {
   if (v === null || v === undefined || isNaN(v)) return "—";
@@ -1559,10 +1560,21 @@ function EstoquePedidoPageInner() {
 
   return (
     <AppShell titulo={`Pedido #${orcamento.numero_unidade}`}>
-      <button onClick={() => router.push("/estoque")} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink mb-4">
+      <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+      <button onClick={() => router.push("/estoque")} className="flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft size={15} />
         Voltar para Estoque
       </button>
+        <button
+          className="btn-secondary text-sm"
+          onClick={() => exportarPecasPedido({ orcamento, itens, mostrarCusto: mostraCusto })}
+          disabled={!itens || itens.length === 0}
+          title="Baixar as peças deste pedido em Excel"
+        >
+          <FileSpreadsheet size={15} />
+          Baixar peças (Excel)
+        </button>
+      </div>
 
       <div className="card p-6 mb-4">
         <div className="flex items-center justify-between flex-wrap gap-3">
