@@ -120,7 +120,8 @@ export const GRUPOS_MENU = [
     icone: FileCheck2,
     href: "/fiscal",
     itens: [
-      { href: "/fiscal", label: "Dashboard Fiscal", icone: FileCheck2, cor: "#4338CA", descricao: "Notas fiscais emitidas e pedidos liberados aguardando emissão.", cargos: CARGOS_FISCAL }
+      { href: "/fiscal", label: "Dashboard Fiscal", icone: FileCheck2, cor: "#4338CA", descricao: "Notas fiscais emitidas e pedidos liberados aguardando emissão.", cargos: CARGOS_FISCAL },
+      { href: "/fiscal/relatorio", label: "Relatório Fiscal", icone: FileBarChart, cor: "#6D28D9", descricao: "Notas emitidas ou pendentes por cliente e período, peça a peça, com Excel.", cargos: CARGOS_FISCAL }
     ]
   },
   {
