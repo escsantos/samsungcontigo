@@ -7,7 +7,7 @@ import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
 import AppShell from "../../../components/AppShell";
 import { getUnidadeAtiva } from "../../../lib/unidade";
 import { PERIODOS, calcularIntervalo } from "../../../lib/periodo";
-import { CARGOS_FISCAL, STATUS_ELEGIVEIS_NF } from "../../../lib/fiscal";
+import { CARGOS_FISCAL, STATUS_ENTREGUE } from "../../../lib/fiscal";
 
 // Fiscal > Relatório Fiscal (11/12/2026).
 // Escolhe cliente, período e "Notas emitidas" ou "Pendentes" e lista as
@@ -16,8 +16,8 @@ import { CARGOS_FISCAL, STATUS_ELEGIVEIS_NF } from "../../../lib/fiscal";
 // A NF é registrada por pedido (orcamentos.nota_fiscal_numero), então cada
 // peça do pedido herda o número/data da nota do pedido.
 // Emitidas: período pela data de emissão da NF.
-// Pendentes: pedidos já faturados/liberados/entregues sem NF; período pela
-// data de entrega (ou de criação, se ainda não foi entregue).
+// Pendentes: só pedidos com Produto Entregue e sem NF; período pela data
+// da entrega.
 
 function fmtBRL(v) {
   if (v === null || v === undefined || isNaN(v)) return "—";
@@ -77,8 +77,8 @@ export default function RelatorioFiscalPage() {
           q = q.not("nota_fiscal_numero", "is", null).order("nota_fiscal_emitida_em", { ascending: false });
           if (intervalo) q = q.gte("nota_fiscal_emitida_em", intervalo.de.toISOString()).lte("nota_fiscal_emitida_em", intervalo.ate.toISOString());
         } else {
-          const lista = STATUS_ELEGIVEIS_NF.map((s) => `"${s}"`).join(",");
-          q = q.is("nota_fiscal_numero", null).or(`status.in.(${lista}),entregue.eq.true`).order("criado_em", { ascending: false });
+          // (11/12/2026) pendente = só pedido com Produto Entregue e sem NF
+          q = q.is("nota_fiscal_numero", null).or(`status.eq."${STATUS_ENTREGUE}",entregue.eq.true`).order("criado_em", { ascending: false });
         }
         return q;
       });
@@ -244,7 +244,7 @@ export default function RelatorioFiscalPage() {
         <p className="text-[11px] text-muted mb-3">
           {tipo === "emitidas"
             ? "O período considera a data de emissão da Nota Fiscal."
-            : "Pedidos faturados, liberados ou entregues ainda sem NF. O período considera a data de entrega (ou de criação do pedido, se ainda não foi entregue)."}
+            : "Pedidos com Produto Entregue ainda sem NF. O período considera a data da entrega."}
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
