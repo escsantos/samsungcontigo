@@ -4117,3 +4117,57 @@ join orcamento_itens i on i.orcamento_id = o.id
 join unidades u on u.id = o.unidade_id
 where o.numero_unidade = 366 and u.nome ilike '%cidade dutra%'
 group by o.numero_unidade, o.valor_total;
+
+-- ================================================================
+-- CORREÇÃO v2: VALOR DE VENDA DUPLICADO AO DIVIDIR DELIVERIES (15/12/2026)
+-- A v1 exigia o mesmo horário de liberação entre as linhas divididas e não
+-- pegou o pedido #366 (a Delivery foi editada depois, mudando o horário).
+-- Esta versão compara só pedido + valor unitário + custo unitário, com a
+-- trava de segurança: só corrige se o valor resultante bater com
+-- valor unitário x quantidade da linha.
+-- Rode este bloco inteiro no SQL Editor do Supabase
+-- ================================================================
+
+with alvo as (
+  select i.id, i.qtd, i.venda_unitario, i.venda_total,
+    (select coalesce(sum(s.venda_total), 0)
+       from orcamento_itens s
+      where s.orcamento_id = i.orcamento_id
+        and s.id > i.id
+        and s.venda_unitario is not distinct from i.venda_unitario
+        and s.custo_unitario is not distinct from i.custo_unitario) as soma_irmas
+  from orcamento_itens i
+  where i.venda_unitario is not null
+    and i.venda_total > round(i.venda_unitario * i.qtd, 2) + 0.05
+)
+update orcamento_itens oi
+set venda_total = a.venda_total - a.soma_irmas
+from alvo a
+where oi.id = a.id
+  and a.soma_irmas > 0
+  and abs((a.venda_total - a.soma_irmas) - a.venda_unitario * a.qtd) < 0.05
+returning oi.id, oi.orcamento_id, oi.codigo, oi.qtd, a.venda_total as valor_antes, oi.venda_total as valor_depois;
+
+-- ================================================================
+-- CORREÇÃO: TOTAL DO PEDIDO PAI INFLADO NA LIBERAÇÃO PARCIAL (15/12/2026)
+-- Nos pedidos #219, #236, #278 e #294 (MSC Cidade Dutra, JM3) uma peça foi
+-- dividida em 2 Deliveries (com o valor duplicado — erro já corrigido) e,
+-- minutos depois, veio a liberação parcial, que gravou o total do pai
+-- somando as peças com o valor duplicado.
+-- Conferência: total original do orçamento − total do filho = soma das
+-- peças do pai em todos os 4 (ex.: #219: 8.413,91 − 43,26 = 8.370,65).
+-- Rode este bloco inteiro no SQL Editor do Supabase
+-- ================================================================
+
+update orcamentos o
+set valor_total = x.soma
+from (
+  select i.orcamento_id, sum(i.venda_total - coalesce(i.desconto_item, 0)) as soma
+  from orcamento_itens i
+  where i.orcamento_id in (314, 348, 400, 429)
+  group by i.orcamento_id
+) x
+where o.id = x.orcamento_id
+  and o.id in (314, 348, 400, 429)
+  and o.valor_total > x.soma
+returning o.id, o.numero_unidade as pedido, o.valor_total as total_corrigido;

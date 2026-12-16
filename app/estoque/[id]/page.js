@@ -444,8 +444,8 @@ function EstoquePedidoPageInner() {
       return;
     }
 
-    const valorItem = Number(item.venda_total || 0);
-    const valorRestante = Number(orcamento.valor_total || 0) - valorItem;
+    const valorItem = Math.round((Number(item.venda_total || 0) - Number(item.desconto_item || 0)) * 100) / 100;
+    const valorRestante = Math.round((Number(orcamento.valor_total || 0) - valorItem) * 100) / 100;
     const jaPagoNoOriginal = pagamentos.reduce((s, p) => s + Number(p.valor), 0) + Number(orcamento.valor_herdado_pai || 0);
     const subtotalOriginal = valorItem + valorRestante;
     const proporcaoItem = subtotalOriginal > 0 ? valorItem / subtotalOriginal : 0;
@@ -1097,8 +1097,12 @@ function EstoquePedidoPageInner() {
     }
 
     const { data: { user } } = await supabase.auth.getUser();
-    const valorPendente = itensPendentes.reduce((s, i) => s + Number(i.venda_total || 0), 0);
-    const valorPronto = itensProntos.reduce((s, i) => s + Number(i.venda_total || 0), 0);
+    // (15/12/2026) valores LÍQUIDOS (venda - desconto da peça), arredondados em
+    // centavos, e o pai fica com o total atual menos o que foi para o filho —
+    // assim a soma pai + filho é sempre igual ao total que o cliente fechou.
+    const liquidoItem = (i) => Number(i.venda_total || 0) - Number(i.desconto_item || 0);
+    const valorPendente = Math.round(itensPendentes.reduce((s, i) => s + liquidoItem(i), 0) * 100) / 100;
+    const valorPronto = Math.round((Number(orcamento.valor_total || 0) - valorPendente) * 100) / 100;
     const statusFilho = orcamento.numero_pedido_compra ? "Peças Compradas - Aguardando Chegada" : "Aguardando Separação/Compra";
 
     // calcula quanto do que já foi pago no pedido original "pertence" proporcionalmente à parte que fica pendente
