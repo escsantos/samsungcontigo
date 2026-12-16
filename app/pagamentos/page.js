@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, ShieldAlert, Receipt, Plus, Trash2, Pencil, Save, ExternalLink, Paperclip, Check, RefreshCw, Hash, Contact, Wrench, X, ChevronRight } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../lib/supabaseClient";
+import { nomeArquivoSeguro } from "../../lib/arquivos";
 import AppShell from "../../components/AppShell";
 import { CORES_STATUS, ICONES_STATUS, FORMAS_PAGAMENTO, BANDEIRAS_CARTAO, PARCELAS_CARTAO, textoDataPagamento, pagamentoTravado } from "../../lib/estoque";
 import { getUnidadeAtiva } from "../../lib/unidade";
@@ -158,7 +159,7 @@ export default function PagamentosPage() {
     setProcessando(true);
     setErro("");
 
-    const nomeArquivo = `${orcamento.id}/${Date.now()}-${arquivoAnexo.name}`;
+    const nomeArquivo = `${orcamento.id}/${Date.now()}-${nomeArquivoSeguro(arquivoAnexo.name)}`;
     const { error: errUpload } = await supabase.storage.from("comprovantes").upload(nomeArquivo, arquivoAnexo);
     if (errUpload) {
       setProcessando(false);

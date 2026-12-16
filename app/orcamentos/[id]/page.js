@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { FileSpreadsheet, ArrowLeft, Check, X, Pencil, Save, Trash2, Plus, Search, CheckCircle2, Receipt, Paperclip, ExternalLink, AlertTriangle, XCircle, FileCheck2, Clock, Ban } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
+import { nomeArquivoSeguro } from "../../../lib/arquivos";
 import { buscarPecas } from "../../../lib/buscaPecas";
 import AppShell from "../../../components/AppShell";
 import Modal from "../../../components/Modal";
@@ -461,7 +462,7 @@ export default function DetalheOrcamentoPage() {
     setProcessandoPagamento(true);
     setErro("");
 
-    const nomeArquivo = `${id}/${Date.now()}-${arquivoAnexo.name}`;
+    const nomeArquivo = `${id}/${Date.now()}-${nomeArquivoSeguro(arquivoAnexo.name)}`;
     const { error: errUpload } = await supabase.storage.from("comprovantes").upload(nomeArquivo, arquivoAnexo);
     if (errUpload) {
       setProcessandoPagamento(false);

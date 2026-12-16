@@ -7,6 +7,7 @@ import {
   FileCheck2, Clock, Ban, Printer, Minus, Repeat, FileSpreadsheet
 } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
+import { nomeArquivoSeguro } from "../../../lib/arquivos";
 import { buscarPecas } from "../../../lib/buscaPecas";
 import { buscarLoteDelivery, listarDeliveriesDoPN } from "../../../lib/deliveries";
 import { getUnidadeAtiva } from "../../../lib/unidade";
@@ -1278,7 +1279,7 @@ function EstoquePedidoPageInner() {
     // se algum falhar no meio do caminho, o pagamento já está salvo (não
     // perde o que já foi registrado), só avisa qual anexo não subiu.
     for (const arquivo of arquivosAnexo) {
-      const nomeArquivo = `${id}/${novoPagamento.id}/${Date.now()}-${arquivo.name}`;
+      const nomeArquivo = `${id}/${novoPagamento.id}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
       const { error: errUpload } = await supabase.storage.from("comprovantes").upload(nomeArquivo, arquivo);
       if (errUpload) {
         setErro((atual) => `${atual ? atual + " " : ""}Falha ao subir o comprovante "${arquivo.name}": ${errUpload.message}`);
@@ -1378,7 +1379,7 @@ function EstoquePedidoPageInner() {
     setErro("");
     const { data: { user } } = await supabase.auth.getUser();
     for (const arquivo of Array.from(arquivos)) {
-      const nomeArquivo = `${id}/${pagamentoId}/${Date.now()}-${arquivo.name}`;
+      const nomeArquivo = `${id}/${pagamentoId}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
       const { error: errUpload } = await supabase.storage.from("comprovantes").upload(nomeArquivo, arquivo);
       if (errUpload) {
         setErro((atual) => `${atual ? atual + " " : ""}Falha ao subir "${arquivo.name}": ${errUpload.message}`);
