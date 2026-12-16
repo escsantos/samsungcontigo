@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft, ShieldAlert, Search, Check, AlertTriangle, Package,
   Receipt, Paperclip, PackageCheck, Send, ExternalLink, RefreshCw, Plus, Trash2, Copy, ArrowRight, Pencil, Save, XCircle,
-  FileCheck2, Clock, Ban, Printer, Minus, Repeat, FileSpreadsheet
+  FileCheck2, Clock, Ban, Printer, Minus, Repeat, FileSpreadsheet, UserCog
 } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
 import { nomeArquivoSeguro } from "../../../lib/arquivos";
@@ -105,6 +105,7 @@ function EstoquePedidoPageInner() {
   const [pecaInclusao, setPecaInclusao] = useState(null);
   const [qtdInclusao, setQtdInclusao] = useState("1");
   const [ajustesPedido, setAjustesPedido] = useState([]);
+  const [processandoCiente, setProcessandoCiente] = useState(false); // ciente da alteração do vendedor (16/12/2026)
   // Alterar a data da entrega/retirada (12/11/2026)
   const [alteracoesEntrega, setAlteracoesEntrega] = useState([]);
   const [modalDataEntrega, setModalDataEntrega] = useState(false);
@@ -1053,6 +1054,21 @@ function EstoquePedidoPageInner() {
 
   // ---------- OS Interna ----------
 
+  // Estoque dá "Ciente" na alteração feita pelo vendedor (16/12/2026)
+  async function darCienteAlteracao() {
+    setProcessandoCiente(true);
+    const { error } = await supabase.rpc("ciente_alteracao_vendedor", { p_orcamento_id: Number(id) });
+    setProcessandoCiente(false);
+    if (error) { setErro("Falha ao registrar o ciente: " + error.message); return; }
+    await registrarAuditoria({
+      tipoEvento: "edicao",
+      entidade: "orcamentos",
+      entidadeId: id,
+      descricao: `Estoque ciente da alteração do pedido #${orcamento.numero_unidade} feita por ${orcamento.alterado_vendedor_por_nome || "vendedor"}.`
+    });
+    carregar();
+  }
+
   async function salvarOsInterna() {
     setProcessandoOS(true);
     const valor = osInternaEdit.trim() || null;
@@ -1611,6 +1627,36 @@ function EstoquePedidoPageInner() {
             {orcamento.status}
           </span>
         </div>
+        {orcamento.alterado_vendedor_em && (() => {
+          const pendente = !orcamento.alterado_vendedor_ciente_em;
+          const ultimo = [...(ajustesPedido || [])].reverse().find((a) => a.acao === "vendedor");
+          return (
+            <div
+              className={`mt-4 rounded-lg px-3 py-2.5 text-xs ${pendente ? "selo-alterado-vendedor" : ""}`}
+              style={pendente ? undefined : { background: "var(--canvas)", color: "var(--muted, #5D6572)" }}
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-semibold flex items-center gap-2">
+                  <UserCog size={15} className={pendente ? "icone-alterado-vendedor" : ""} />
+                  {orcamento.alterado_vendedor_cargo === "Vendedor" ? "ALTERADO PELO VENDEDOR" : "ALTERADO APÓS APROVAÇÃO"} — {orcamento.alterado_vendedor_por_nome}, {new Date(orcamento.alterado_vendedor_em).toLocaleString("pt-BR")}
+                  {!pendente && ` · ciente: ${orcamento.alterado_vendedor_ciente_por_nome || ""}`}
+                </span>
+                {pendente && ["Administrador", "Diretor", "Gerente", "Supervisor", "Estoque"].includes(perfil?.cargo) && (
+                  <button className="btn-primary text-xs py-1.5" disabled={processandoCiente} onClick={darCienteAlteracao}>
+                    <Check size={13} />
+                    {processandoCiente ? "Registrando..." : "Ciente da alteração"}
+                  </button>
+                )}
+              </div>
+              {ultimo && (
+                <p className="mt-1.5 font-normal">
+                  {ultimo.descricao} — total {Number(ultimo.valor_antes || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} → {Number(ultimo.valor_depois || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+                  {ultimo.motivo ? ` · Motivo: ${ultimo.motivo}` : ""}
+                </p>
+              )}
+            </div>
+          );
+        })()}
         <div className="flex items-center gap-2 mt-3">
           <p className="text-xs text-muted">OS Interna:</p>
           {editandoOS ? (

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, KeyRound, Package } from "lucide-react";
+import { Bell, KeyRound, Package, UserCog } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 
 export default function SininhoNotificacoes({ visivel }) {
@@ -43,7 +43,8 @@ export default function SininhoNotificacoes({ visivel }) {
     setNotificacoes((atual) => atual.map((x) => (x.id === n.id ? { ...x, lida: true } : x)));
     if (n.orcamento_id) {
       setAberto(false);
-      router.push(`/orcamentos/${n.orcamento_id}`);
+      // alteração do vendedor: o Estoque confere e dá ciente no pedido do Estoque
+      router.push(n.tipo === "alteracao_vendedor" ? `/estoque/${n.orcamento_id}` : `/orcamentos/${n.orcamento_id}`);
     }
   }
 
@@ -87,7 +88,9 @@ export default function SininhoNotificacoes({ visivel }) {
                   className="w-full text-left px-4 py-3 border-b border-line last:border-0 hover:bg-canvas flex gap-2.5"
                   style={{ opacity: n.lida ? 0.55 : 1 }}
                 >
-                  {n.tipo === "movimentacao_pedido" ? (
+                  {n.tipo === "alteracao_vendedor" ? (
+                    <UserCog size={15} className="mt-0.5 shrink-0 icone-alterado-vendedor" style={{ color: "#7A4FB0" }} />
+                  ) : n.tipo === "movimentacao_pedido" ? (
                     <Package size={15} className="mt-0.5 shrink-0" style={{ color: "var(--accent)" }} />
                   ) : (
                     <KeyRound size={15} className="mt-0.5 shrink-0" style={{ color: "var(--accent)" }} />

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Search, ChevronRight, X, Hash, Contact, Wrench, Paperclip, FileText } from "lucide-react";
+import { Search, ChevronRight, X, Hash, Contact, Wrench, Paperclip, FileText, UserCog } from "lucide-react";
 import { getPerfilAtual, supabase } from "../../lib/supabaseClient";
 import AppShell from "../../components/AppShell";
 import Modal from "../../components/Modal";
@@ -307,29 +307,34 @@ export default function OrcamentosPage() {
               : "Nenhum orçamento pendente de revisão."}
           </p>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full text-sm table-fixed min-w-[900px]">
             <thead>
+              {/* (16/12/2026) uma linha por pedido: textos longos são cortados com "..." e aparecem inteiros ao passar o mouse */}
               <tr className="bg-canvas border-b border-line text-[10.5px] uppercase tracking-wide text-muted font-mono">
-                <th className="text-left px-4 py-2.5">#</th>
-                {!ehCliente && <th className="text-left px-4 py-2.5"><span className="inline-flex items-center gap-1.5"><Contact size={11} />Cliente</span></th>}
-                <th className="text-left px-4 py-2.5">Vendedor</th>
-                {!ehCliente && <th className="text-left px-4 py-2.5"><span className="inline-flex items-center gap-1.5"><Wrench size={11} />OS Interna</span></th>}
-                <th className="text-left px-4 py-2.5">Data</th>
-                <th className="text-right px-4 py-2.5">Total</th>
-                <th className="text-left px-4 py-2.5">Status</th>
+                <th className="text-left px-3 py-2.5" style={{ width: "8%" }}>#</th>
+                {!ehCliente && <th className="text-left px-3 py-2.5" style={{ width: "30%" }}><span className="inline-flex items-center gap-1.5"><Contact size={11} />Cliente</span></th>}
+                <th className="text-left px-3 py-2.5" style={{ width: "13%" }}>Vendedor</th>
+                {!ehCliente && <th className="text-left px-3 py-2.5" style={{ width: "13%" }}><span className="inline-flex items-center gap-1.5"><Wrench size={11} />OS Interna</span></th>}
+                <th className="text-left px-3 py-2.5" style={{ width: "9%" }}>Data</th>
+                <th className="text-right px-3 py-2.5" style={{ width: "10%" }}>Total</th>
+                <th className="text-left px-3 py-2.5" style={{ width: "17%" }}>Status</th>
               </tr>
             </thead>
             <tbody>
               {listaFiltrada.map((o) => {
                 const cor = CORES_STATUS[o.status] || CORES_STATUS_FALLBACK;
                 const IconeStatus = ICONES_STATUS[o.status];
+                const alteradoPendente = !!o.alterado_vendedor_em && !o.alterado_vendedor_ciente_em;
+                const nomeCliente = (o.clientes?.nome || "—") + (o.clientes?.nome_fantasia ? ` (${o.clientes.nome_fantasia})` : "");
                 return (
                   <tr
                     key={o.id}
-                    className="border-b border-line last:border-0 hover:bg-canvas cursor-pointer"
+                    className={`border-b border-line last:border-0 hover:bg-canvas cursor-pointer ${alteradoPendente ? "linha-alterada-vendedor" : ""}`}
                     onClick={() => router.push(`/orcamentos/${o.id}`)}
+                    title={alteradoPendente ? `Alterado por ${o.alterado_vendedor_por_nome || "vendedor"} — aguardando ciente do Estoque` : undefined}
                   >
-                    <td className="px-4 py-2.5 font-mono text-muted whitespace-nowrap">
+                    <td className="px-3 py-2 font-mono text-muted whitespace-nowrap">
                       #{o.numero_unidade}
                       {(anexosPorPedido[o.id] || []).length > 0 && (
                         <button
@@ -345,29 +350,39 @@ export default function OrcamentosPage() {
                       )}
                     </td>
                     {!ehCliente && (
-                      <td className="px-4 py-2.5 font-medium">
-                        {o.clientes?.nome || "—"}
-                        {o.clientes?.nome_fantasia && (
-                          <span className="text-muted text-xs font-normal"> ({o.clientes.nome_fantasia})</span>
-                        )}
-                        {o.sem_pagamento && (() => {
-                          const r = rotuloPagamentoPendente(pagosPorPedido[o.id] || 0);
-                          return (
-                            <span className="ml-2 text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded" style={{ background: r.bg, color: r.fg }}>
-                              {r.texto}
+                      <td className="px-3 py-2 font-medium">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="truncate" title={nomeCliente}>
+                            {o.clientes?.nome || "—"}
+                            {o.clientes?.nome_fantasia && (
+                              <span className="text-muted text-xs font-normal"> ({o.clientes.nome_fantasia})</span>
+                            )}
+                          </span>
+                          {alteradoPendente && (
+                            <span className="shrink-0 text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded inline-flex items-center gap-1 selo-alterado-vendedor" title={`Alterado por ${o.alterado_vendedor_por_nome || "vendedor"}`}>
+                              <UserCog size={10} className="icone-alterado-vendedor" />
+                              ALTERADO
                             </span>
-                          );
-                        })()}
+                          )}
+                          {o.sem_pagamento && (() => {
+                            const r = rotuloPagamentoPendente(pagosPorPedido[o.id] || 0);
+                            return (
+                              <span className="shrink-0 text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded whitespace-nowrap" style={{ background: r.bg, color: r.fg }}>
+                                {r.texto}
+                              </span>
+                            );
+                          })()}
+                        </div>
                       </td>
                     )}
-                    <td className="px-4 py-2.5 text-muted">{o.perfis?.nome || "—"}</td>
-                    {!ehCliente && <td className="px-4 py-2.5 font-mono text-muted">{o.os_interna || "—"}</td>}
-                    <td className="px-4 py-2.5 text-muted">{new Date(o.criado_em).toLocaleDateString("pt-BR")}</td>
-                    <td className="px-4 py-2.5 text-right font-mono font-semibold">{fmtBRL(o.valor_total)}</td>
-                    <td className="px-4 py-2.5">
-                      <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded inline-flex items-center gap-1.5" style={{ background: cor.bg, color: cor.fg }}>
-                        {IconeStatus && <IconeStatus size={11} />}
-                        {o.status}
+                    <td className="px-3 py-2 text-muted truncate" title={o.perfis?.nome || ""}>{o.perfis?.nome || "—"}</td>
+                    {!ehCliente && <td className="px-3 py-2 font-mono text-xs text-muted truncate" title={o.os_interna || ""}>{o.os_interna || "—"}</td>}
+                    <td className="px-3 py-2 text-muted whitespace-nowrap">{new Date(o.criado_em).toLocaleDateString("pt-BR")}</td>
+                    <td className="px-3 py-2 text-right font-mono font-semibold whitespace-nowrap">{fmtBRL(o.valor_total)}</td>
+                    <td className="px-3 py-2">
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded inline-flex items-center gap-1.5 max-w-full" style={{ background: cor.bg, color: cor.fg }} title={o.status}>
+                        {IconeStatus && <IconeStatus size={11} className="shrink-0" />}
+                        <span className="truncate">{o.status}</span>
                       </span>
                     </td>
                   </tr>
@@ -375,6 +390,7 @@ export default function OrcamentosPage() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
       {erroAnexo && !anexosAbertos && (

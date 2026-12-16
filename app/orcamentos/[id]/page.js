@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { FileSpreadsheet, ArrowLeft, Check, X, Pencil, Save, Trash2, Plus, Search, CheckCircle2, Receipt, Paperclip, ExternalLink, AlertTriangle, XCircle, FileCheck2, Clock, Ban } from "lucide-react";
+import { FileSpreadsheet, Repeat, UserCog, ArrowLeft, Check, X, Pencil, Save, Trash2, Plus, Search, CheckCircle2, Receipt, Paperclip, ExternalLink, AlertTriangle, XCircle, FileCheck2, Clock, Ban } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
 import { nomeArquivoSeguro } from "../../../lib/arquivos";
 import { buscarPecas } from "../../../lib/buscaPecas";
@@ -63,6 +63,13 @@ export default function DetalheOrcamentoPage() {
   const [qtdsBusca, setQtdsBusca] = useState({});
   const [pecasAdicionadasAgora, setPecasAdicionadasAgora] = useState([]);
   const [desconto, setDesconto] = useState("0");
+  // Alteração do pedido aprovado pelo Vendedor (16/12/2026)
+  const [modoAlteracao, setModoAlteracao] = useState(false);
+  const [trocaAlvoId, setTrocaAlvoId] = useState(null);
+  const [confirmarAlteracao, setConfirmarAlteracao] = useState(false);
+  const [justificativaAlteracao, setJustificativaAlteracao] = useState("");
+  const [salvandoAlteracao, setSalvandoAlteracao] = useState(false);
+  const [erroAlteracao, setErroAlteracao] = useState("");
 
   // pagamento na revisão
   const [pagamentos, setPagamentos] = useState([]);
@@ -263,6 +270,7 @@ export default function DetalheOrcamentoPage() {
   }, [termoBusca, buscaAberta]);
 
   function fecharBusca() {
+    setTrocaAlvoId(null);
     setBuscaAberta(false);
     setTermoBusca("");
     setResultadosBusca([]);
@@ -272,6 +280,33 @@ export default function DetalheOrcamentoPage() {
 
   function adicionarPeca(peca) {
     const qtdEscolhida = Math.max(1, parseInt(qtdsBusca[peca.id], 10) || 1);
+
+    // trocar a peça (Part Number) de uma linha — mantém a quantidade
+    if (trocaAlvoId !== null) {
+      const { venda } = calcularPreco(peca.valor_unitario, Number(orcamento.margem), Number(orcamento.imposto_total));
+      setItens((atual) =>
+        atual.map((i) =>
+          i.id === trocaAlvoId
+            ? {
+                ...i,
+                peca_id: peca.id > 0 ? peca.id : null,
+                modelo: peca.modelo,
+                categoria: peca.categoria,
+                codigo: peca.codigo,
+                descricao_resumida: peca.descricao_resumida,
+                descricao_peca: peca.descricao_peca,
+                custo_unitario: peca.valor_unitario,
+                venda_unitario: venda,
+                venda_total: venda !== null ? venda * i.qtd : i.venda_total,
+                desconto_item: 0,
+                _trocada: true
+              }
+            : i
+        )
+      );
+      fecharBusca();
+      return;
+    }
 
     if (itens.some((i) => i.codigo === peca.codigo)) {
       setItens((atual) =>
@@ -369,6 +404,49 @@ export default function DetalheOrcamentoPage() {
     carregar();
   }
 
+  async function salvarAlteracaoVendedor() {
+    setErroAlteracao("");
+    if (justificativaAlteracao.trim().length < 5) {
+      setErroAlteracao("Escreva a justificativa da alteração.");
+      return;
+    }
+    setSalvandoAlteracao(true);
+    const lista = itens.map((i) => ({
+      id: i._novo ? null : i.id,
+      peca_id: i.peca_id,
+      modelo: i.modelo,
+      categoria: i.categoria,
+      codigo: i.codigo,
+      descricao_resumida: i.descricao_resumida,
+      descricao_peca: i.descricao_peca,
+      qtd: i.qtd,
+      custo_unitario: i.custo_unitario,
+      venda_total: Math.round(Number(i.venda_total || 0) * 100) / 100,
+      desconto_item: Math.round(Number(i.desconto_item || 0) * 100) / 100
+    }));
+    const { data, error } = await supabase.rpc("vendedor_alterar_pedido", {
+      p_orcamento_id: Number(id),
+      p_itens: lista,
+      p_justificativa: justificativaAlteracao.trim()
+    });
+    setSalvandoAlteracao(false);
+    if (error) {
+      setErroAlteracao(error.message);
+      return;
+    }
+    await registrarAuditoria({
+      tipoEvento: "edicao",
+      entidade: "orcamentos",
+      entidadeId: id,
+      descricao: `Pedido #${orcamento.numero_unidade} alterado após aprovação (total ${fmtBRL(data?.valor_antes)} → ${fmtBRL(data?.valor_depois)}). Motivo: ${justificativaAlteracao.trim()}`
+    });
+    setConfirmarAlteracao(false);
+    setJustificativaAlteracao("");
+    setAjustando(false);
+    setModoAlteracao(false);
+    carregar();
+  }
+
   async function salvarAjustes() {
     setProcessando(true);
     setErro("");
@@ -389,7 +467,12 @@ export default function DetalheOrcamentoPage() {
       const descontoItemClamp = Math.min(Math.max(Number(i.desconto_item) || 0, 0), Number(i.venda_total) || 0);
       await supabase
         .from("orcamento_itens")
-        .update({ qtd: i.qtd, custo_unitario: i.custo_unitario, venda_unitario: i.venda_unitario, venda_total: i.venda_total, desconto_item: descontoItemClamp })
+        .update({
+          qtd: i.qtd, custo_unitario: i.custo_unitario, venda_unitario: i.venda_unitario, venda_total: i.venda_total, desconto_item: descontoItemClamp,
+          // peça trocada (botão de trocar Part Number)
+          peca_id: i.peca_id ?? null, modelo: i.modelo, categoria: i.categoria, codigo: i.codigo,
+          descricao_resumida: i.descricao_resumida, descricao_peca: i.descricao_peca
+        })
         .eq("id", i.id);
     }
 
@@ -667,6 +750,17 @@ export default function DetalheOrcamentoPage() {
   const cor = CORES_STATUS[orcamento.status] || CORES_STATUS_FALLBACK;
   const IconeStatusAtual = ICONES_STATUS[orcamento.status];
   const mostraCusto = perfil?.cargo !== "Cliente";
+  // (16/12/2026) depois de aprovado, o pedido ainda pode ser alterado em
+  // "Aguardando Separação/Compra", sem pedido de compra Samsung e sem Delivery
+  const temPedidoCompra = !!String(orcamento.numero_pedido_compra || "").trim();
+  const podeAlterarAprovado =
+    orcamento.status === "Aguardando Separação/Compra" &&
+    !temPedidoCompra &&
+    !itens.some((i) => i.liberado) &&
+    ["Administrador", "Diretor", "Gerente", "Supervisor", "Vendedor"].includes(perfil?.cargo) &&
+    (perfil?.cargo !== "Vendedor" || orcamento.vendedor_id === perfil?.id || orcamento.criado_por === perfil?.id);
+  const alteracaoPendente = !!orcamento.alterado_vendedor_em && !orcamento.alterado_vendedor_ciente_em;
+  const totalPagoAlteracao = pagamentos.reduce((s, p) => s + Number(p.valor), 0) + Number(orcamento.valor_herdado_pai || 0);
 
   return (
     <AppShell titulo={`Orçamento #${orcamento.numero_unidade}`}>
@@ -730,6 +824,25 @@ export default function DetalheOrcamentoPage() {
                 )}
               </>
             )}
+          </div>
+        )}
+        {orcamento.alterado_vendedor_em && (
+          <div
+            className={`mt-4 rounded-lg px-3 py-2 text-xs font-semibold flex items-center gap-2 ${alteracaoPendente ? "selo-alterado-vendedor" : ""}`}
+            style={alteracaoPendente ? undefined : { background: "var(--canvas)", color: "var(--muted, #5D6572)" }}
+          >
+            <UserCog size={14} className={alteracaoPendente ? "icone-alterado-vendedor" : ""} />
+            {orcamento.alterado_vendedor_cargo === "Vendedor" ? "ALTERADO PELO VENDEDOR" : "ALTERADO APÓS APROVAÇÃO"} — {orcamento.alterado_vendedor_por_nome}, {new Date(orcamento.alterado_vendedor_em).toLocaleString("pt-BR")}
+            {alteracaoPendente ? " · aguardando ciente do Estoque" : ` · Estoque ciente (${orcamento.alterado_vendedor_ciente_por_nome || ""})`}
+          </div>
+        )}
+        {podeAlterarAprovado && !ajustando && (
+          <div className="mt-4 rounded-lg px-3 py-2 text-xs flex items-center justify-between gap-2 flex-wrap" style={{ background: "rgba(122,79,176,0.10)", color: "#6B3FA0" }}>
+            <span>O pedido ainda pode ser alterado (quantidade, peças, valor e desconto) até o Estoque registrar o pedido de compra Samsung.</span>
+            <button className="btn-secondary text-xs py-1.5" onClick={() => { setModoAlteracao(true); setAjustando(true); }}>
+              <Pencil size={13} />
+              Alterar pedido
+            </button>
           </div>
         )}
         {orcamento.sem_pagamento && (
@@ -931,8 +1044,15 @@ export default function DetalheOrcamentoPage() {
                     </td>
                   )}
                   {ajustando && (
-                    <td className="px-3 py-2.5 text-right">
-                      <button onClick={() => removerItem(i.id)} className="text-muted hover:text-danger">
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      <button
+                        onClick={() => { setTrocaAlvoId(i.id); setBuscaAberta(true); }}
+                        className="text-muted hover:text-ink mr-2"
+                        title="Trocar a peça (Part Number)"
+                      >
+                        <Repeat size={15} />
+                      </button>
+                      <button onClick={() => removerItem(i.id)} className="text-muted hover:text-danger" title="Remover peça">
                         <Trash2 size={15} />
                       </button>
                     </td>
@@ -1069,6 +1189,20 @@ export default function DetalheOrcamentoPage() {
           )}
         </div>
 
+        {modoAlteracao && ajustando && (
+          <div className="flex gap-2">
+            <button className="btn-secondary" onClick={() => { setAjustando(false); setModoAlteracao(false); carregar(); }}>Cancelar</button>
+            <button
+              className="btn-primary"
+              disabled={itens.length === 0}
+              onClick={() => { setErroAlteracao(""); setConfirmarAlteracao(true); }}
+            >
+              <Save size={15} />
+              Salvar alteração
+            </button>
+          </div>
+        )}
+
         {podeRevisar && (
           <div className="flex gap-2">
             {ajustando ? (
@@ -1107,6 +1241,71 @@ export default function DetalheOrcamentoPage() {
       {erro && <div className="rounded-lg bg-danger-soft text-danger text-sm px-3 py-2 mb-4">{erro}</div>}
 
       <LinhaDoTempo orcamento={orcamento} itens={itens} pagamentos={pagamentos} ajustes={ajustesPedido} alteracoesEntrega={alteracoesEntrega} />
+
+      <Modal
+        open={confirmarAlteracao}
+        onClose={() => !salvandoAlteracao && setConfirmarAlteracao(false)}
+        title={`Confirmar alteração do pedido #${orcamento.numero_unidade}`}
+        footer={
+          <>
+            <button className="btn-secondary" disabled={salvandoAlteracao} onClick={() => setConfirmarAlteracao(false)}>Voltar</button>
+            <button className="btn-primary" disabled={salvandoAlteracao || justificativaAlteracao.trim().length < 5} onClick={salvarAlteracaoVendedor}>
+              <Save size={15} />
+              {salvandoAlteracao ? "Salvando..." : "Confirmar alteração"}
+            </button>
+          </>
+        }
+      >
+        {(() => {
+          const novoTotal = Math.round((itens.reduce((s, i) => s + Number(i.venda_total || 0) - Number(i.desconto_item || 0), 0)) * 100) / 100;
+          const diferenca = Math.round((totalPagoAlteracao - novoTotal) * 100) / 100;
+          return (
+            <div className="space-y-3 text-sm">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg border border-line p-2">
+                  <p className="text-[11px] text-muted">Total atual</p>
+                  <p className="font-mono font-semibold">{fmtBRL(orcamento.valor_total)}</p>
+                </div>
+                <div className="rounded-lg border border-line p-2">
+                  <p className="text-[11px] text-muted">Novo total</p>
+                  <p className="font-mono font-semibold" style={{ color: "var(--accent)" }}>{fmtBRL(novoTotal)}</p>
+                </div>
+                <div className="rounded-lg border border-line p-2">
+                  <p className="text-[11px] text-muted">Já pago</p>
+                  <p className="font-mono font-semibold">{fmtBRL(totalPagoAlteracao)}</p>
+                </div>
+              </div>
+              {totalPagoAlteracao > 0.004 && diferenca > 0.004 && (
+                <div className="rounded-lg px-3 py-2 text-xs font-semibold flex items-center gap-2" style={{ background: "rgba(225,97,79,0.12)", color: "#C2412E" }}>
+                  <AlertTriangle size={14} />
+                  O cliente já pagou {fmtBRL(diferenca)} a mais que o novo total — combine a devolução/crédito com o Financeiro.
+                </div>
+              )}
+              {totalPagoAlteracao > 0.004 && diferenca < -0.004 && (
+                <div className="rounded-lg px-3 py-2 text-xs font-semibold flex items-center gap-2" style={{ background: "rgba(232,163,61,0.14)", color: "#C2801F" }}>
+                  <AlertTriangle size={14} />
+                  Com a alteração, o cliente ainda precisa pagar {fmtBRL(-diferenca)}.
+                </div>
+              )}
+              <p className="text-xs text-muted">
+                O pedido fica marcado como alterado e o Estoque recebe um aviso para conferir antes de comprar as peças.
+              </p>
+              <div>
+                <label className="field-label">Justificativa *</label>
+                <textarea
+                  className="field-input"
+                  rows={3}
+                  value={justificativaAlteracao}
+                  onChange={(e) => setJustificativaAlteracao(e.target.value)}
+                  placeholder="Ex.: cliente pediu mais 2 unidades / trocou o modelo da peça"
+                  autoFocus
+                />
+              </div>
+              {erroAlteracao && <div className="rounded-lg bg-danger-soft text-danger text-sm px-3 py-2">{erroAlteracao}</div>}
+            </div>
+          );
+        })()}
+      </Modal>
 
       <Modal
         open={pagamentoModalAberto}
@@ -1282,7 +1481,7 @@ export default function DetalheOrcamentoPage() {
       <Modal
         open={buscaAberta}
         onClose={fecharBusca}
-        title="Adicionar peça ao pedido"
+        title={trocaAlvoId !== null ? "Trocar a peça (Part Number)" : "Adicionar peça ao pedido"}
         tamanho="xl"
         footer={<button className="btn-primary" onClick={fecharBusca}>Concluído</button>}
       >

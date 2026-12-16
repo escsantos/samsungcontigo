@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShieldAlert, ChevronRight, FileBarChart, Search, X, Cpu } from "lucide-react";
+import { ShieldAlert, ChevronRight, FileBarChart, Search, X, Cpu, UserCog } from "lucide-react";
 import { supabase, getPerfilAtual } from "../../lib/supabaseClient";
 import AppShell from "../../components/AppShell";
 import { ORDEM_STATUS, CORES_STATUS, ICONES_STATUS, rotuloPagamentoPendente } from "../../lib/estoque";
@@ -39,6 +39,7 @@ export default function EstoquePage() {
   const [buscaPN, setBuscaPN] = useState("");
   const [pedidosPN, setPedidosPN] = useState(null); // null = busca por PN inativa
   const [buscandoPN, setBuscandoPN] = useState(false);
+  const [soAlterados, setSoAlterados] = useState(false); // pedidos alterados pelo vendedor aguardando ciente (16/12/2026)
 
   // Mantém os filtros ao abrir um pedido e clicar em "Voltar para Estoque"
   // (03/11/2026) — guardados só nesta aba do navegador (sessionStorage).
@@ -75,7 +76,7 @@ export default function EstoquePage() {
       const unidadeAtiva = getUnidadeAtiva();
       let q = supabase
         .from("orcamento_itens")
-        .select("id, orcamento_id, codigo, modelo, qtd, no_entrega, liberado, indisponivel, orcamentos!inner(id, numero_unidade, criado_em, valor_total, status, parcial, pedido_pai_id, sem_pagamento, entregue, valor_herdado_pai, unidade_id, clientes(nome))")
+        .select("id, orcamento_id, codigo, modelo, qtd, no_entrega, liberado, indisponivel, orcamentos!inner(id, numero_unidade, criado_em, valor_total, status, parcial, pedido_pai_id, sem_pagamento, entregue, valor_herdado_pai, unidade_id, alterado_vendedor_em, alterado_vendedor_ciente_em, alterado_vendedor_por_nome, clientes(nome))")
         .ilike("codigo", `%${termo}%`)
         .limit(2000);
       if (unidadeAtiva) q = q.eq("orcamentos.unidade_id", unidadeAtiva.id);
@@ -197,7 +198,9 @@ export default function EstoquePage() {
   const rejeitados = lista.filter((o) => o.status === "Rejeitado").length;
   const pendencias = lista.filter((o) => o.parcial || o.pedido_pai_id);
 
-  const filtrados = filtro ? lista.filter((o) => o.status === filtro) : lista;
+  const ehAlteradoPendente = (o) => !!o.alterado_vendedor_em && !o.alterado_vendedor_ciente_em;
+  const alteradosPendentes = lista.filter(ehAlteradoPendente);
+  const filtrados = (filtro ? lista.filter((o) => o.status === filtro) : lista).filter((o) => !soAlterados || ehAlteradoPendente(o));
 
   return (
     <AppShell titulo="Estoque">
@@ -362,6 +365,18 @@ export default function EstoquePage() {
         )}
       </div>
 
+      {alteradosPendentes.length > 0 && (
+        <button
+          onClick={() => setSoAlterados((v) => !v)}
+          className="selo-alterado-vendedor w-full rounded-lg px-3 py-2 mb-3 text-xs font-semibold flex items-center gap-2 text-left"
+          title="Mostrar só os pedidos alterados pelo vendedor que ainda não tiveram ciente"
+        >
+          <UserCog size={15} className="icone-alterado-vendedor" />
+          {alteradosPendentes.length} pedido(s) alterado(s) pelo vendedor aguardando ciente do Estoque
+          <span className="ml-auto underline">{soAlterados ? "Mostrar todos" : "Ver só esses"}</span>
+        </button>
+      )}
+
       <div className="flex justify-between items-center mb-3">
         <p className="text-sm text-muted">
           {pedidosPN !== null
@@ -397,12 +412,18 @@ export default function EstoquePage() {
                 return (
                   <tr
                     key={o.id}
-                    className="border-b border-line last:border-0 hover:bg-canvas cursor-pointer"
+                    className={`border-b border-line last:border-0 hover:bg-canvas cursor-pointer ${ehAlteradoPendente(o) ? "linha-alterada-vendedor" : ""}`}
                     onClick={() => router.push(`/estoque/${o.id}`)}
                   >
                     <td className="px-4 py-2.5 font-mono text-muted">#{o.numero_unidade}</td>
                     <td className="px-4 py-2.5 font-medium">
                       {o.clientes?.nome || "—"}
+                      {ehAlteradoPendente(o) && (
+                        <span className="ml-2 text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded inline-flex items-center gap-1 selo-alterado-vendedor" title={`Alterado por ${o.alterado_vendedor_por_nome || "vendedor"} — abra o pedido e dê ciente`}>
+                          <UserCog size={10} className="icone-alterado-vendedor" />
+                          ALTERADO PELO VENDEDOR
+                        </span>
+                      )}
                       {(o.parcial || o.pedido_pai_id) && (
                         <span className="ml-2 text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded" style={{ background: "rgba(232,163,61,0.14)", color: "#C2801F" }}>
                           PARCIAL

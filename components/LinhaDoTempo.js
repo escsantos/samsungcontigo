@@ -169,6 +169,24 @@ export default function LinhaDoTempo({ orcamento, itens = [], pagamentos = [], n
   // tinha pago mais que o novo total, o valor a mais para o Financeiro tratar.
   (ajustes || []).forEach((a) => {
     const aMais = Number(a.pago_a_mais || 0);
+    // (16/12/2026) ciente do Estoque na alteração do vendedor
+    if (a.acao === "ciente") {
+      eventos.push({ icone: PencilLine, cor: "#2C7C6E", titulo: "Estoque ciente da alteração do pedido" + porNome(a.criado_por_nome), data: a.criado_em });
+      return;
+    }
+    if (a.acao === "vendedor") {
+      eventos.push({
+        icone: aMais > 0.004 ? AlertTriangle : PencilLine,
+        cor: aMais > 0.004 ? "#E1614F" : "#7A4FB0",
+        titulo:
+          `Pedido alterado após aprovação: ${a.descricao} — total ${fmtBRL(a.valor_antes)} → ${fmtBRL(a.valor_depois)}` +
+          (a.motivo ? ` (motivo: ${a.motivo})` : "") +
+          (aMais > 0.004 ? ` · ATENÇÃO: cliente pagou ${fmtBRL(aMais)} a mais` : "") +
+          porNome(a.criado_por_nome),
+        data: a.criado_em
+      });
+      return;
+    }
     eventos.push({
       icone: aMais > 0.004 ? AlertTriangle : PencilLine,
       cor: aMais > 0.004 ? "#E1614F" : "#7A4FB0",
