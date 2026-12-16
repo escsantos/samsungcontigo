@@ -958,6 +958,22 @@ function EstoquePedidoPageInner() {
     // (troca via lápis, pra quando chega um substituto pra parte da
     // quantidade) — cai no do item quando a linha não foi trocada.
     const [primeira, ...restantes] = linhas;
+
+    // (15/12/2026) valor de venda e desconto são REPARTIDOS entre as linhas,
+    // proporcional à quantidade, em centavos — a soma das linhas fica igual
+    // ao valor original do item (antes a 1ª linha ficava com o valor cheio e
+    // as novas somavam por cima, deixando o pedido divergente do que foi pago).
+    const qtdTotal = Number(item.qtd) || 1;
+    const centavos = (v) => Math.round((Number(v) || 0) * 100);
+    const repartir = (valorTotal) => {
+      const totalCent = centavos(valorTotal);
+      const partes = linhas.map((l) => Math.floor((totalCent * Number(l.qtd)) / qtdTotal));
+      partes[0] += totalCent - partes.reduce((s, x) => s + x, 0); // sobra de centavos na 1ª
+      return partes.map((c) => c / 100);
+    };
+    const vendaPartes = repartir(item.venda_total);
+    const descontoPartes = repartir(item.desconto_item);
+
     const { error: errUpdate } = await supabase
       .from("orcamento_itens")
       .update({
@@ -968,6 +984,8 @@ function EstoquePedidoPageInner() {
         descricao_resumida: primeira.descricao_resumida ?? item.descricao_resumida,
         descricao_peca: primeira.descricao_peca ?? item.descricao_peca,
         qtd: primeira.qtd,
+        venda_total: vendaPartes[0],
+        desconto_item: descontoPartes[0],
         no_entrega: primeira.delivery.trim(),
         custo_real: primeira.custoUnitario,
         liberado: true,
@@ -983,7 +1001,7 @@ function EstoquePedidoPageInner() {
     }
 
     if (restantes.length > 0) {
-      const novasLinhas = restantes.map((l) => ({
+      const novasLinhas = restantes.map((l, k) => ({
         orcamento_id: orcamento.id,
         peca_id: l.peca_id ?? item.peca_id,
         modelo: l.modelo ?? item.modelo,
@@ -994,7 +1012,8 @@ function EstoquePedidoPageInner() {
         qtd: l.qtd,
         custo_unitario: item.custo_unitario,
         venda_unitario: item.venda_unitario,
-        venda_total: Number(item.venda_unitario || 0) * Number(l.qtd),
+        venda_total: vendaPartes[k + 1],
+        desconto_item: descontoPartes[k + 1],
         no_entrega: l.delivery.trim(),
         custo_real: l.custoUnitario,
         liberado: true,
