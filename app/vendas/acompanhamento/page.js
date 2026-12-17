@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Search, X, Download, AlertTriangle, ExternalLink, Clock, Wallet, Package, ClipboardList,
-  User, Phone, FileCheck2, Hourglass, ChevronRight, RefreshCw
+  User, Phone, FileCheck2, Hourglass, ChevronRight, RefreshCw, Printer, CalendarDays
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { supabase, getPerfilAtual } from "../../../lib/supabaseClient";
 import AppShell from "../../../components/AppShell";
 import MultiSelect from "../../../components/MultiSelect";
+import Modal from "../../../components/Modal";
 import { getUnidadeAtiva } from "../../../lib/unidade";
 import { ORDEM_STATUS, CORES_STATUS, ICONES_STATUS } from "../../../lib/estoque";
 
@@ -23,11 +24,13 @@ import { ORDEM_STATUS, CORES_STATUS, ICONES_STATUS } from "../../../lib/estoque"
 const DIAS_PARADO = 3; // dias no mesmo status para acender o alerta
 const STATUS_FINAIS = ["Produto Entregue", "Cancelado", "Rejeitado"];
 const STATUS_CARDS = [...ORDEM_STATUS, "Cancelado", "Rejeitado"];
+// (17/12/2026) período pela data de ABERTURA do pedido
 const PERIODOS_ACOMP = [
-  { id: 30, label: "Entregues: 30 dias" },
-  { id: 90, label: "90 dias" },
-  { id: 365, label: "1 ano" },
-  { id: 0, label: "Tudo" }
+  { id: "30", label: "Últimos 30 dias" },
+  { id: "90", label: "90 dias" },
+  { id: "365", label: "1 ano" },
+  { id: "tudo", label: "Tudo" },
+  { id: "personalizado", label: "Personalizado" }
 ];
 const OPCOES_PAGAMENTO = [
   { id: "pago", nome: "Pago" },
@@ -80,7 +83,11 @@ export default function AcompanhamentoPedidosPage() {
   const [pagoPorPedido, setPagoPorPedido] = useState({});
   const [recarregar, setRecarregar] = useState(0);
 
-  const [diasEntregues, setDiasEntregues] = useState(30);
+  const [periodo, setPeriodo] = useState("90");
+  const [dataDe, setDataDe] = useState("");
+  const [dataAte, setDataAte] = useState("");
+  const [ocultarEntregues, setOcultarEntregues] = useState(false);
+  const [receberAberto, setReceberAberto] = useState(false);
   const [filtroClientes, setFiltroClientes] = useState([]);
   const [filtroVendedores, setFiltroVendedores] = useState([]);
   const [filtroStatus, setFiltroStatus] = useState([]);
@@ -97,7 +104,13 @@ export default function AcompanhamentoPedidosPage() {
       setCarregando(true);
       const unidadeAtiva = getUnidadeAtiva();
       const ehCliente = ["Cliente", "JM3 Cliente"].includes(perfil?.cargo);
-      const limite = diasEntregues > 0 ? new Date(Date.now() - diasEntregues * 86400000).toISOString() : null;
+      let de = null, ate = null;
+      if (periodo === "personalizado") {
+        if (dataDe) de = new Date(dataDe + "T00:00:00").toISOString();
+        if (dataAte) ate = new Date(dataAte + "T23:59:59").toISOString();
+      } else if (periodo !== "tudo") {
+        de = new Date(Date.now() - Number(periodo) * 86400000).toISOString();
+      }
 
       const orcs = await buscarTodas(() => {
         let q = supabase
@@ -105,11 +118,11 @@ export default function AcompanhamentoPedidosPage() {
           .select("*, clientes(nome, nome_fantasia, celular, email), perfis!orcamentos_vendedor_id_fkey(nome)")
           .order("criado_em", { ascending: false });
         if (unidadeAtiva && !ehCliente) q = q.eq("unidade_id", unidadeAtiva.id);
-        if (limite) q = q.or(`entregue.eq.false,entregue_em.gte.${limite}`);
+        if (de) q = q.gte("criado_em", de);
+        if (ate) q = q.lte("criado_em", ate);
         return q;
       });
-      // cancelados/rejeitados: só os do período (senão a lista acumula para sempre)
-      const lista = orcs.filter((o) => !limite || !["Cancelado", "Rejeitado"].includes(o.status) || o.criado_em >= limite);
+      const lista = orcs;
       setPedidos(lista);
 
       const ids = lista.map((o) => o.id);
@@ -135,7 +148,7 @@ export default function AcompanhamentoPedidosPage() {
       setItensPorPedido(itens);
       setCarregando(false);
     })();
-  }, [perfil, diasEntregues, recarregar]);
+  }, [perfil, periodo, dataDe, dataAte, recarregar]);
 
   // dados calculados de cada pedido
   const enriquecidos = useMemo(() => pedidos.map((o) => {
@@ -170,6 +183,7 @@ export default function AcompanhamentoPedidosPage() {
       if (filtroVendedores.length && !filtroVendedores.includes(o.vendedor_id)) return false;
       if (filtroPagamento.length && !filtroPagamento.includes(o._pagamento)) return false;
       if (soParados && !o._parado) return false;
+      if (ocultarEntregues && o._status === "Produto Entregue") return false;
       if (t) {
         const pecas = itensPorPedido[o.id] || [];
         const achou =
@@ -183,7 +197,7 @@ export default function AcompanhamentoPedidosPage() {
       }
       return true;
     });
-  }, [enriquecidos, filtroClientes, filtroVendedores, filtroPagamento, soParados, busca, itensPorPedido]);
+  }, [enriquecidos, filtroClientes, filtroVendedores, filtroPagamento, soParados, ocultarEntregues, busca, itensPorPedido]);
 
   const lista = useMemo(
     () => (filtroStatus.length ? baseFiltrada.filter((o) => filtroStatus.includes(o._status)) : baseFiltrada),
@@ -209,6 +223,60 @@ export default function AcompanhamentoPedidosPage() {
     receber: lista.reduce((s, o) => s + (["Cancelado", "Rejeitado"].includes(o._status) ? 0 : o._falta), 0),
     parados: lista.filter((o) => o._parado).length
   }), [lista]);
+
+  const emAberto = useMemo(
+    () => lista
+      .filter((o) => !["Cancelado", "Rejeitado"].includes(o._status) && o._falta > 0.004)
+      .sort((a, b) => new Date(a.criado_em) - new Date(b.criado_em)),
+    [lista]
+  );
+
+  function exportarEmAbertoExcel() {
+    const linhas = emAberto.map((o) => ({
+      Pedido: o.numero_unidade,
+      Cliente: o.clientes?.nome || "",
+      "Data do pedido": fmtData(o.criado_em),
+      Status: o._status,
+      "Total (R$)": Math.round(o._total * 100) / 100,
+      "Pago (R$)": Math.round(o._pago * 100) / 100,
+      "Em aberto (R$)": o._falta
+    }));
+    linhas.push({ Pedido: "", Cliente: "TOTAL", "Em aberto (R$)": Math.round(emAberto.reduce((s, o) => s + o._falta, 0) * 100) / 100 });
+    const ws = XLSX.utils.json_to_sheet(linhas);
+    ws["!cols"] = [{ wch: 8 }, { wch: 40 }, { wch: 14 }, { wch: 32 }, { wch: 13 }, { wch: 13 }, { wch: 15 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "A receber");
+    XLSX.writeFile(wb, `a-receber-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  }
+
+  // PDF: abre uma página simples para imprimir / "Salvar como PDF"
+  function gerarEmAbertoPDF() {
+    const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const unidade = getUnidadeAtiva()?.nome || "";
+    const total = emAberto.reduce((s, o) => s + o._falta, 0);
+    const linhas = emAberto.map((o) => `<tr><td>#${esc(o.numero_unidade)}</td><td>${esc(o.clientes?.nome || "")}</td><td>${esc(fmtData(o.criado_em))}</td><td>${esc(o._status)}</td><td class="n">${esc(fmtBRL(o._falta))}</td></tr>`).join("");
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>A receber dos clientes</title>
+<style>
+  body{font-family:Arial,Helvetica,sans-serif;color:#14181F;margin:24px;font-size:12.5px}
+  h1{font-size:18px;margin:0 0 2px} p{margin:0 0 14px;color:#555}
+  table{width:100%;border-collapse:collapse} th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top;word-break:break-word}
+  th{background:#f1f3f6;font-size:11.5px;text-transform:uppercase} .n{text-align:right;white-space:nowrap}
+  tfoot td{font-weight:bold;border-top:2px solid #999}
+  @page{size:A4;margin:12mm}
+</style></head><body>
+<h1>A receber dos clientes</h1>
+<p>${esc(unidade)} — gerado em ${new Date().toLocaleString("pt-BR")} — ${emAberto.length} pedido(s)</p>
+<table><thead><tr><th>Pedido</th><th>Cliente</th><th>Data do pedido</th><th>Status</th><th class="n">Em aberto</th></tr></thead>
+<tbody>${linhas}</tbody>
+<tfoot><tr><td colspan="4">TOTAL</td><td class="n">${esc(fmtBRL(total))}</td></tr></tfoot></table>
+<script>window.onload=function(){window.print();}<\/script>
+</body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { alert("Libere os pop-ups do navegador para gerar o PDF."); return; }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  }
 
   const filtrosAtivos = filtroClientes.length + filtroVendedores.length + filtroStatus.length + filtroPagamento.length + (busca ? 1 : 0) + (soParados ? 1 : 0);
   function limparFiltros() {
@@ -273,10 +341,27 @@ export default function AcompanhamentoPedidosPage() {
           <MultiSelect opcoes={OPCOES_PAGAMENTO} valor={filtroPagamento} onChange={setFiltroPagamento} rotuloTodos="Qualquer pagamento" rotuloItem="situações" largura="w-44" />
         </div>
         <div className="flex items-center gap-2 flex-wrap mt-3">
+          <span className="text-xs font-semibold text-muted inline-flex items-center gap-1"><CalendarDays size={14} /> Abertos em:</span>
           {PERIODOS_ACOMP.map((p) => (
-            <button key={p.id} onClick={() => setDiasEntregues(p.id)} className={`chip ${diasEntregues === p.id ? "chip-active" : ""}`}>{p.label}</button>
+            <button key={p.id} onClick={() => setPeriodo(p.id)} className={`chip ${periodo === p.id ? "chip-active" : ""}`}>{p.label}</button>
           ))}
-          <span className="text-[11px] text-muted">Em andamento aparecem sempre; o período vale para entregues, cancelados e rejeitados.</span>
+          {periodo === "personalizado" && (
+            <div className="flex items-center gap-1.5">
+              <input type="date" className="field-input py-1.5 text-xs w-[9rem]" value={dataDe} onChange={(e) => setDataDe(e.target.value)} />
+              <span className="text-xs text-muted">até</span>
+              <input type="date" className="field-input py-1.5 text-xs w-[9rem]" value={dataAte} onChange={(e) => setDataAte(e.target.value)} />
+            </div>
+          )}
+          <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none ml-2" title="Liga/desliga: tira da tela e das somas os pedidos já entregues">
+            <span
+              className="relative inline-block w-9 h-5 rounded-full transition"
+              style={{ background: ocultarEntregues ? "var(--accent)" : "var(--line, #D5DAE1)" }}
+            >
+              <span className="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all" style={{ left: ocultarEntregues ? "18px" : "2px" }} />
+            </span>
+            <input type="checkbox" className="sr-only" checked={ocultarEntregues} onChange={(e) => setOcultarEntregues(e.target.checked)} />
+            Não contar entregues
+          </label>
           <div className="ml-auto flex items-center gap-2">
             {filtrosAtivos > 0 && (
               <button className="text-xs text-muted hover:text-ink inline-flex items-center gap-1" onClick={limparFiltros}>
@@ -301,12 +386,12 @@ export default function AcompanhamentoPedidosPage() {
         </div>
         <div className="card p-4 flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "rgba(63,167,150,0.14)", color: "#2C7C6E" }}><Package size={19} /></div>
-          <div><p className="text-[11px] text-muted">Valor dos pedidos</p><p className="font-display font-bold text-xl">{fmtBRL(resumo.valor)}</p></div>
+          <div><p className="text-[11px] text-muted">Valor dos pedidos</p><p className="font-display font-bold text-xl">{fmtBRL(resumo.valor)}</p><p className="text-[10.5px] text-muted">{ocultarEntregues ? "sem os entregues" : "inclui os entregues"} · sem cancelados</p></div>
         </div>
-        <div className="card p-4 flex items-center gap-3">
+        <button className="card p-4 flex items-center gap-3 text-left transition hover:-translate-y-0.5" onClick={() => setReceberAberto(true)} title="Ver os pedidos com valor em aberto">
           <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "rgba(232,163,61,0.14)", color: "#C2801F" }}><Wallet size={19} /></div>
-          <div><p className="text-[11px] text-muted">A receber dos clientes</p><p className="font-display font-bold text-xl">{fmtBRL(resumo.receber)}</p></div>
-        </div>
+          <div><p className="text-[11px] text-muted">A receber dos clientes</p><p className="font-display font-bold text-xl">{fmtBRL(resumo.receber)}</p><p className="text-[10.5px] text-muted">{emAberto.length} pedido(s) · clique para ver</p></div>
+        </button>
         <button
           className="card p-4 flex items-center gap-3 text-left transition hover:-translate-y-0.5"
           onClick={() => setSoParados((v) => !v)}
@@ -438,6 +523,54 @@ export default function AcompanhamentoPedidosPage() {
           </div>
         )}
       </div>
+
+      {/* ---------- pop-up: a receber dos clientes ---------- */}
+      <Modal
+        open={receberAberto}
+        onClose={() => setReceberAberto(false)}
+        title={`A receber dos clientes — ${fmtBRL(resumo.receber)}`}
+        tamanho="lg"
+        footer={
+          <>
+            <button className="btn-secondary" onClick={gerarEmAbertoPDF} disabled={emAberto.length === 0}><Printer size={15} /> Gerar PDF</button>
+            <button className="btn-primary" onClick={exportarEmAbertoExcel} disabled={emAberto.length === 0}><Download size={15} /> Exportar Excel</button>
+          </>
+        }
+      >
+        <p className="text-xs text-muted mb-3">{emAberto.length} pedido(s) com valor em aberto, conforme os filtros da tela (mais antigos primeiro).</p>
+        {emAberto.length === 0 ? (
+          <p className="text-sm text-muted text-center py-6">Nenhum valor em aberto.</p>
+        ) : (
+          <div className="border border-line rounded-xl overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-canvas border-b border-line text-[11px] uppercase tracking-wide text-muted font-mono">
+                  <th className="text-left px-3 py-2 whitespace-nowrap">Pedido</th>
+                  <th className="text-left px-3 py-2">Cliente</th>
+                  <th className="text-left px-3 py-2 whitespace-nowrap">Data do pedido</th>
+                  <th className="text-right px-3 py-2 whitespace-nowrap">Em aberto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emAberto.map((o) => (
+                  <tr key={o.id} className="border-b border-line last:border-0 hover:bg-canvas cursor-pointer align-top" onClick={() => { setReceberAberto(false); setSelecionado(o.id); }}>
+                    <td className="px-3 py-2 font-mono whitespace-nowrap">#{o.numero_unidade}</td>
+                    <td className="px-3 py-2 break-words">{o.clientes?.nome || "—"}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-muted">{fmtData(o.criado_em)}</td>
+                    <td className="px-3 py-2 text-right font-mono font-semibold whitespace-nowrap" style={{ color: "var(--danger)" }}>{fmtBRL(o._falta)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-canvas font-semibold">
+                  <td className="px-3 py-2" colSpan={3}>Total em aberto</td>
+                  <td className="px-3 py-2 text-right font-mono whitespace-nowrap">{fmtBRL(emAberto.reduce((s, o) => s + o._falta, 0))}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </Modal>
 
       {/* ---------- painel lateral ---------- */}
       {sel && (
