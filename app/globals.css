@@ -425,3 +425,13 @@ body {
 .linha-alterada-vendedor:hover {
   background: rgba(122, 79, 176, 0.12) !important;
 }
+
+/* Acompanhamento de Pedidos (17/12/2026) — painel lateral entra deslizando */
+@keyframes painel-acomp-entrada {
+  from { transform: translateX(100%); opacity: 0.4; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.painel-acompanhamento {
+  animation: painel-acomp-entrada 0.22s ease-out;
+  border-radius: 0 !important;
+}

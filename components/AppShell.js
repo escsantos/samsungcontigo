@@ -6,7 +6,7 @@ import {
   Search, UploadCloud, LogOut, Home, Settings, Users, Bell, Percent, Contact,
   ShoppingCart, ClipboardList, Warehouse, FileBarChart, Briefcase, ChevronDown, LayoutDashboard, Menu, X, Receipt,
   Wallet, ClipboardCheck, Truck, Building2, Database, RotateCcw, ScrollText, FileCheck2, BarChart3, HandCoins, PackageOpen,
-  ShoppingBag, AlertTriangle, Sparkles, PackageSearch, PanelLeftClose, PanelLeftOpen
+  ShoppingBag, AlertTriangle, Sparkles, PackageSearch, PanelLeftClose, PanelLeftOpen, Radar
 } from "lucide-react";
 import { supabase, getPerfilAtual } from "../lib/supabaseClient";
 import { getUnidadeAtiva, setUnidadeAtiva, buscarUnidadesDoUsuario, limparUnidadeAtiva } from "../lib/unidade";
@@ -83,6 +83,7 @@ export const GRUPOS_MENU = [
       // Análise"; depois disso vira leitura, é a equipe que assume).
       // Clientes e Pagamentos continuam fora do menu pra esse cargo.
       { href: "/dashboard", label: "Dashboard de Vendas", icone: LayoutDashboard, cor: "#3FA796", descricao: "Cards, gráficos e ranking de vendas por período.", cargos: ["Administrador", "Diretor", "Gerente", "Supervisor", "JM3 Cliente", "Vendedor"] },
+      { href: "/vendas/acompanhamento", label: "Acompanhamento de Pedidos", icone: Radar, cor: "#7A4FB0", descricao: "Em que etapa está cada pedido dos seus clientes — cards por status, filtros e alerta de pedido parado.", cargos: ["Administrador", "Diretor", "Gerente", "Supervisor", "JM3 Cliente", "Vendedor", "Estoque", "Financeiro", "Cliente"] },
       { href: "/clientes", label: "Clientes", icone: Contact, cor: "#8B5CF6", descricao: "Cadastre e gerencie os clientes da loja.", cargos: ["Administrador", "Diretor", "Gerente", "Supervisor", "Vendedor"] },
       { href: "/orcamentos", label: "Orçamentos", icone: ClipboardList, cor: "#4A90D9", descricao: "Acompanhe pedidos e revise carrinhos enviados pelos clientes.", cargos: ["Administrador", "Diretor", "Gerente", "Supervisor", "JM3 Cliente", "Vendedor", "Cliente"] },
       { href: "/pagamentos", label: "Pagamentos", icone: Receipt, cor: "#E1614F", descricao: "Busque um pedido pelo número e registre ou ajuste o pagamento.", cargos: ["Administrador", "Diretor", "Gerente", "Supervisor", "Vendedor", "Estoque"] },
