@@ -80,7 +80,10 @@ function SeloPagamento({ comissao, pago }) {
 export default function RelatorioComissoesPage() {
   const [perfil, setPerfil] = useState(undefined);
   const [carregando, setCarregando] = useState(true);
-  const [tipoPeriodo, setTipoPeriodo] = useState("mensal"); // "mensal" | "semanal"
+  const [tipoPeriodo, setTipoPeriodo] = useState("mensal"); // "mensal" | "semanal" | "personalizado"
+  // (18/12/2026) período livre (de/até) para apurar vendas e comissões
+  const [dataDe, setDataDe] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; });
+  const [dataAte, setDataAte] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
   const [mesSelecionado, setMesSelecionado] = useState(mesAtualStr());
   const [semanaRef, setSemanaRef] = useState(() => new Date());
   const [vendedores, setVendedores] = useState([]);
@@ -144,12 +147,16 @@ export default function RelatorioComissoesPage() {
     if (tipoPeriodo === "semanal") {
       return { de: inicioSemana(semanaRef), ate: fimSemana(semanaRef) };
     }
+    if (tipoPeriodo === "personalizado") {
+      if (!dataDe || !dataAte || dataDe > dataAte) return null;
+      return { de: new Date(dataDe + "T00:00:00"), ate: new Date(dataAte + "T23:59:59.999") };
+    }
     const [ano, mes] = mesSelecionado.split("-").map(Number);
     if (!ano || !mes) return null;
     const de = new Date(ano, mes - 1, 1, 0, 0, 0, 0);
     const ate = new Date(ano, mes, 0, 23, 59, 59, 999);
     return { de, ate };
-  }, [tipoPeriodo, mesSelecionado, semanaRef]);
+  }, [tipoPeriodo, mesSelecionado, semanaRef, dataDe, dataAte]);
 
   useEffect(() => {
     if (perfil === undefined) return;
@@ -233,7 +240,9 @@ export default function RelatorioComissoesPage() {
       .map((l) => ({ nome: `#${l.numero_unidade}`, comissaoTotal: l.comissaoVendedor, qtdPedidos: 1, valorVendido: l.valorPedido }));
   }, [visaoUnica, rankingVendedores, linhas]);
 
-  const rotuloPeriodo = tipoPeriodo === "semanal"
+  const rotuloPeriodo = tipoPeriodo === "personalizado"
+    ? (periodo ? `${periodo.de.toLocaleDateString("pt-BR")} a ${periodo.ate.toLocaleDateString("pt-BR")}` : "escolha as datas")
+    : tipoPeriodo === "semanal"
     ? `${rotuloSemana(semanaRef)} (${periodo.de.toLocaleDateString("pt-BR")} – ${periodo.ate.toLocaleDateString("pt-BR")})`
     : (() => {
         const [ano, mes] = mesSelecionado.split("-").map(Number);
@@ -304,8 +313,18 @@ export default function RelatorioComissoesPage() {
         <div className="flex items-center gap-2 flex-wrap mb-3">
           <button className={`chip ${tipoPeriodo === "mensal" ? "chip-active" : ""}`} onClick={() => setTipoPeriodo("mensal")}>Mensal</button>
           <button className={`chip ${tipoPeriodo === "semanal" ? "chip-active" : ""}`} onClick={() => setTipoPeriodo("semanal")}>Semanal</button>
+          <button className={`chip ${tipoPeriodo === "personalizado" ? "chip-active" : ""}`} onClick={() => setTipoPeriodo("personalizado")}>Período</button>
 
-          {tipoPeriodo === "mensal" ? (
+          {tipoPeriodo === "personalizado" ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs text-muted">De</span>
+              <input type="date" className="field-input py-1.5 text-xs w-[9.5rem]" value={dataDe} max={dataAte || undefined} onChange={(e) => setDataDe(e.target.value)} />
+              <span className="text-xs text-muted">até</span>
+              <input type="date" className="field-input py-1.5 text-xs w-[9.5rem]" value={dataAte} min={dataDe || undefined} onChange={(e) => setDataAte(e.target.value)} />
+              {dataDe && dataAte && dataDe > dataAte && <span className="text-xs text-danger">A data inicial é maior que a final.</span>}
+              <span className="text-[11px] text-muted w-full sm:w-auto">Considera a data de entrega do pedido. O pagamento da comissão continua no modo Mensal.</span>
+            </div>
+          ) : tipoPeriodo === "mensal" ? (
             <input
               type="month"
               className="field-input py-1.5 text-xs w-auto"
